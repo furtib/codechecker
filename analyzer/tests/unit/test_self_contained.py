@@ -92,7 +92,6 @@ class TestMakeSelfContained(unittest.TestCase):
             os.path.realpath(resolved), os.path.realpath(expected_copy)
         )
 
-
     def test_symlink_is_replaced_by_file_copy(self):
         """
         A source referenced through a symlink must be stored as a regular file
@@ -118,6 +117,19 @@ class TestMakeSelfContained(unittest.TestCase):
         self.assertFalse(os.path.islink(copy))
         with open(copy, encoding="utf-8") as f:
             self.assertEqual(f.read(), "int main() { return 0; }\n")
+
+    def test_trim_prefix_applies_to_copied_path(self):
+        """The trim prefix is removed from the path under sources/."""
+        self_contained.make_self_contained(
+            self.output_dir, [self.project_dir])
+
+        copy = os.path.join(
+            self.output_dir, self_contained.SOURCES_DIR_NAME, "main.c")
+        self.assertTrue(os.path.isfile(copy))
+
+        with open(self.plist, "rb") as f:
+            entry = plistlib.load(f)["files"][0]
+        self.assertEqual(entry, os.path.join("sources", "main.c"))
 
 
 if __name__ == "__main__":

@@ -254,6 +254,11 @@ def build_config_handlers(args, enabled_analyzers):
     # generated analyzer result files (see 'analyze --trim-path-prefix').
     trim_path_prefix = getattr(args, 'trim_path_prefix', None)
 
+    # With '--self-contained' the prefix is applied to the copied files'
+    # location instead, so the result files must keep the original paths.
+    if getattr(args, 'self_contained', False):
+        trim_path_prefix = None
+
     for ea in enabled_analyzers:
         assert supported_analyzers[ea].analyzer_binary(), \
             "At this point, we should've checked if this analyzer has a " \

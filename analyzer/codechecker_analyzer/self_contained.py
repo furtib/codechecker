@@ -27,6 +27,7 @@ import shutil
 from codechecker_report_converter.report import File, Report
 from codechecker_report_converter.report import report_file
 from codechecker_report_converter.report.parser import plist
+from codechecker_report_converter.util import trim_path_prefixes
 
 from codechecker_common import logger
 
@@ -37,7 +38,10 @@ LOG = logger.get_logger("system")
 SOURCES_DIR_NAME = "sources"
 
 
-def __mirror_path_under_sources(original_path: str) -> str:
+def __mirror_path_under_sources(
+    original_path: str,
+    trim_prefixes: list[str] | None = None
+) -> str:
     """
     Return the path, relative to the sources directory, under which the given
     absolute source file should be stored.
@@ -46,7 +50,11 @@ def __mirror_path_under_sources(original_path: str) -> str:
     with the same base name coming from different directories do not collide.
     On POSIX '/home/user/a.c' becomes 'home/user/a.c'. A possible Windows
     drive letter (e.g. 'C:') is turned into a plain directory component.
+
+    If 'trim_prefixes' is given, the longest matching leading prefix (shell
+    wildcards allowed) is removed from the path first.
     """
+    original_path = trim_path_prefixes(original_path, trim_prefixes)
     drive, tail = os.path.splitdrive(original_path)
 
     tail = tail.lstrip("/\\")
@@ -59,7 +67,11 @@ def __mirror_path_under_sources(original_path: str) -> str:
     return tail
 
 
-def __copy_into_sources(original_path: str, sources_dir: str) -> str | None:
+def __copy_into_sources(
+    original_path: str,
+    sources_dir: str,
+    trim_prefixes: list[str] | None = None
+) -> str | None:
     """
     Copy the file at 'original_path' into 'sources_dir', mirroring its absolute
     path. Return the absolute path of the copy, or None if the source file does
@@ -71,7 +83,8 @@ def __copy_into_sources(original_path: str, sources_dir: str) -> str | None:
         )
         return None
 
-    rel_under_sources = __mirror_path_under_sources(original_path)
+    rel_under_sources = __mirror_path_under_sources(
+        original_path, trim_prefixes)
     dest_path = os.path.join(sources_dir, rel_under_sources)
 
     if os.path.exists(dest_path):
@@ -117,6 +130,7 @@ def __relocate_reports(
     reports: list[Report],
     plist_dir: str,
     sources_dir: str,
+    trim_prefixes: list[str] | None = None,
 ) -> bool:
     """
     Copy every file referenced by 'reports' into 'sources_dir' and swap the
@@ -136,7 +150,8 @@ def __relocate_reports(
             if original_path in file_cache:
                 replacement = file_cache[original_path]
             else:
-                dest_path = __copy_into_sources(original_path, sources_dir)
+                dest_path = __copy_into_sources(
+                    original_path, sources_dir, trim_prefixes)
                 if dest_path is None:
                     continue
 
@@ -177,7 +192,11 @@ def __rewrite_report_file(
             macro.file = replacement
 
 
-def make_plist_self_contained(plist_file_path: str, sources_dir: str) -> bool:
+def make_plist_self_contained(
+    plist_file_path: str,
+    sources_dir: str,
+    trim_prefixes: list[str] | None = None
+) -> bool:
     """
     Rewrite a single plist file to be self-contained.
 
@@ -189,7 +208,8 @@ def make_plist_self_contained(plist_file_path: str, sources_dir: str) -> bool:
     if not reports:
         return False
 
-    changed = __relocate_reports(reports, plist_dir, sources_dir)
+    changed = __relocate_reports(
+        reports, plist_dir, sources_dir, trim_prefixes)
 
     if not changed:
         return False
@@ -198,12 +218,16 @@ def make_plist_self_contained(plist_file_path: str, sources_dir: str) -> bool:
     return True
 
 
-def make_self_contained(output_path: str):
+def make_self_contained(
+    output_path: str,
+    trim_prefixes: list[str] | None = None
+):
     """
     Make every plist result file in 'output_path' self-contained.
 
     Copies all referenced source files into '<output_path>/sources' and
     rewrites the plist files to reference them relative to their own location.
+    'trim_prefixes' are removed from the stored paths below 'sources'.
     """
     sources_dir = os.path.join(output_path, SOURCES_DIR_NAME)
 
@@ -217,4 +241,5 @@ def make_self_contained(output_path: str):
                 continue
 
             plist_file_path = os.path.join(root_dir, file_name)
-            make_plist_self_contained(plist_file_path, sources_dir)
+            make_plist_self_contained(
+                plist_file_path, sources_dir, trim_prefixes)

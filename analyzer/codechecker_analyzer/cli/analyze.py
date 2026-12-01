@@ -428,7 +428,10 @@ def add_arguments_to_parser(parser):
                              "\"/path/to/cache/*/\"'. If multiple prefixes "
                              "are given, the longest match will be removed. "
                              "You may also use Unix shell-like wildcards "
-                             "(e.g. '/*/cache/').")
+                             "(e.g. '/*/cache/'). When used together with "
+                             "--self-contained, the prefix is removed from "
+                             "the paths of the files copied under "
+                             "'sources/' instead.")
 
     analyzer_opts = parser.add_argument_group("analyzer arguments")
 
@@ -1519,7 +1522,8 @@ def main(args):
 
     if 'self_contained' in args:
         LOG.debug("Making analysis output self-contained started.")
-        self_contained.make_self_contained(args.output_path)
+        self_contained.make_self_contained(
+            args.output_path, getattr(args, 'trim_path_prefix', None))
         LOG.debug("Making analysis output self-contained finished.")
 
     LOG.debug("Cleanup metadata file started.")
