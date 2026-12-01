@@ -93,5 +93,32 @@ class TestMakeSelfContained(unittest.TestCase):
         )
 
 
+    def test_symlink_is_replaced_by_file_copy(self):
+        """
+        A source referenced through a symlink must be stored as a regular file
+        (the symlink target's content) at the symlink's own location.
+        """
+        link = os.path.join(self.project_dir, "link.c")
+        os.symlink(self.source, link)
+
+        with open(self.plist, "rb") as f:
+            data = plistlib.load(f)
+        data["files"] = [link]
+        with open(self.plist, "wb") as f:
+            plistlib.dump(data, f)
+
+        self_contained.make_self_contained(self.output_dir)
+
+        copy = os.path.join(
+            self.output_dir,
+            self_contained.SOURCES_DIR_NAME,
+            link.lstrip(os.sep),
+        )
+        self.assertTrue(os.path.isfile(copy))
+        self.assertFalse(os.path.islink(copy))
+        with open(copy, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "int main() { return 0; }\n")
+
+
 if __name__ == "__main__":
     unittest.main()

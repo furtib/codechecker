@@ -79,7 +79,11 @@ def __copy_into_sources(original_path: str, sources_dir: str) -> str | None:
 
     try:
         os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-        shutil.copy2(original_path, dest_path)
+        # If 'original_path' is a symlink (e.g. in a Bazel sandbox), the
+        # symlink itself is not recreated. Instead the file it points to is
+        # copied to the symlink's own (mirrored, relative) location, so the
+        # output directory does not depend on anything outside of itself.
+        shutil.copy2(original_path, dest_path, follow_symlinks=True)
     except OSError as ex:
         LOG.warning(
             "Failed to copy referenced file '%s' into the "
