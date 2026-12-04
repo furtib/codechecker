@@ -11,6 +11,7 @@ Arranges the 1st phase of 2 phase executions for CTU
 
 
 import glob
+import hashlib
 import yaml
 import os
 import shutil
@@ -46,8 +47,13 @@ class LLVMComatibleYamlDumper(Dumper):
 
 
 def merge_clang_extdef_mappings(ctu_dir, ctu_func_map_file,
-                                ctu_temp_fnmap_folder):
-    """ Merge individual function maps into a global one."""
+                                ctu_temp_fnmap_folder, keep_fnmaps=False):
+    """ Merge individual function maps into a global one.
+
+    If keep_fnmaps is True, the individual (per translation unit) function
+    maps are not removed, so a later incremental collection can update some of
+    them and merge again.
+    """
 
     triple_arches = glob.glob(os.path.join(ctu_dir, '*'))
     for triple_path in triple_arches:
@@ -62,8 +68,54 @@ def merge_clang_extdef_mappings(ctu_dir, ctu_func_map_file,
                                      ctu_func_map_file)
         merge(fnmap_dir, merged_fn_map)
 
-        # Remove all temporary files.
-        shutil.rmtree(fnmap_dir, ignore_errors=True)
+        if not keep_fnmaps:
+            # Remove all temporary files.
+            shutil.rmtree(fnmap_dir, ignore_errors=True)
+
+
+def has_incremental_data(ctu_dir, ctu_func_map_file, ctu_temp_fnmap_folder):
+    """ Returns False if ctu_dir contains a merged function map without the
+    per translation unit function maps. Such a directory was created by a
+    non-incremental collection, and can't be updated incrementally, because
+    the merged map can't be split back to its parts. """
+
+    for triple_path in glob.glob(os.path.join(ctu_dir, '*')):
+        if not os.path.isdir(triple_path):
+            continue
+        if os.path.exists(os.path.join(triple_path, ctu_func_map_file)) and \
+                not os.path.isdir(os.path.join(triple_path,
+                                               ctu_temp_fnmap_folder)):
+            return False
+    return True
+
+
+def remove_invocation_list_entries(ctu_dir, sources):
+    """ Remove the entries of the given source files from every invocation
+    list under ctu_dir. Used by incremental collection, so a re-collected
+    source file doesn't get duplicate (and possibly outdated) entries. """
+
+    resolved = {str(Path(s).resolve()) for s in sources}
+
+    for invocation_list in glob.glob(
+            os.path.join(ctu_dir, '*', 'invocation-list.yml')):
+        try:
+            with open(invocation_list, 'r',
+                      encoding='utf-8', errors='ignore') as f:
+                content = yaml.safe_load(f) or {}
+        except (OSError, yaml.YAMLError) as ex:
+            LOG.warning("Can not update invocation list '%s': %s",
+                        invocation_list, ex)
+            continue
+
+        kept = {k: v for k, v in content.items() if k not in resolved}
+        if len(kept) == len(content):
+            continue
+
+        with open(invocation_list, 'w',
+                  encoding='utf-8', errors='ignore') as f:
+            for key, value in kept.items():
+                f.write(yaml.dump({key: value}, width=maxsize,
+                                  Dumper=LLVMComatibleYamlDumper))
 
 
 def generate_ast_cmd(action, config, triple_arch, source):
@@ -190,13 +242,30 @@ def get_extdef_mapping_cmd(action, config, source, func_map_cmd):
 
 
 def map_functions(triple_arch, action, source, config,
-                  func_map_cmd, temp_fnmap_folder):
+                  func_map_cmd, temp_fnmap_folder, incremental=False):
     """ Generate function map file for the current source.
 
         On-demand CTU analysis requires the *mangled name* to *source file*
         mapping. However in case of pre-processed ast-dumps, *mangled name* to
         *ast dump* mapping must be provided.
+
+        In incremental mode the function map file of a source has a
+        deterministic name, so it replaces the one of a previous collection.
     """
+
+    extern_fns_map_folder = os.path.join(config.ctu_dir, triple_arch,
+                                         temp_fnmap_folder)
+
+    fnmap_name = None
+    if incremental:
+        fnmap_name = hashlib.sha1(
+            os.path.realpath(source).encode('utf-8')).hexdigest()
+        # Drop the outdated map first, so a failure below can't leave stale
+        # entries behind.
+        try:
+            os.remove(os.path.join(extern_fns_map_folder, fnmap_name))
+        except OSError:
+            pass
 
     cmd = get_extdef_mapping_cmd(action, config, source, func_map_cmd)
 
@@ -212,8 +281,6 @@ def map_functions(triple_arch, action, source, config,
     func_src_list = stdout.splitlines()
     func_ast_list = func_map_list_src_to_ast(
         func_src_list, config.ctu_on_demand)
-    extern_fns_map_folder = os.path.join(config.ctu_dir, triple_arch,
-                                         temp_fnmap_folder)
     if not os.path.isdir(extern_fns_map_folder):
         try:
             os.makedirs(extern_fns_map_folder)
@@ -221,8 +288,13 @@ def map_functions(triple_arch, action, source, config,
             pass
 
     if func_ast_list:
-        with tempfile.NamedTemporaryFile(mode='w',
-                                         dir=extern_fns_map_folder,
-                                         delete=False,
-                                         encoding='utf-8') as out_file:
-            out_file.write("\n".join(func_ast_list) + "\n")
+        if fnmap_name:
+            with open(os.path.join(extern_fns_map_folder, fnmap_name), 'w',
+                      encoding='utf-8') as out_file:
+                out_file.write("\n".join(func_ast_list) + "\n")
+        else:
+            with tempfile.NamedTemporaryFile(mode='w',
+                                             dir=extern_fns_map_folder,
+                                             delete=False,
+                                             encoding='utf-8') as out_file:
+                out_file.write("\n".join(func_ast_list) + "\n")

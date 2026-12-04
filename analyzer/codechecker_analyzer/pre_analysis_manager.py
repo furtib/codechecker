@@ -125,7 +125,8 @@ def pre_analyze(params):
             # generated AST-dumps.
             ctu_manager.map_functions(triple_arch, action, action.source,
                                       clangsa_config, ctu_func_map_cmd,
-                                      ctu_temp_fnmap_folder)
+                                      ctu_temp_fnmap_folder,
+                                      ctu_data.get('ctu_incremental', False))
 
     except Exception as ex:
         LOG.error("Pre-analysis failed for %s: %s", action.source, str(ex))
@@ -167,6 +168,27 @@ def run_pre_analysis(actions, clangsa_config,
 
     processed_var = multiprocess.Value('i', 0)
     actions_num = multiprocess.Value('i', len(actions))
+
+    ctu_incremental = bool(ctu_data and ctu_data.get('ctu_incremental'))
+    if ctu_incremental:
+        if not ctu_manager.has_incremental_data(
+                ctu_data.get('ctu_dir'),
+                ctu_data.get('ctu_func_map_file'),
+                ctu_data.get('ctu_temp_fnmap_folder')):
+            LOG.error("The existing CTU directory '%s' was not created by "
+                      "an incremental collection. Run the collection "
+                      "once without '--file' but with '--ctu-incremental' "
+                      "(or remove the CTU directory) first.",
+                      ctu_data.get('ctu_dir'))
+            sys.exit(1)
+
+        # Remove the outdated invocation list entries of the sources which
+        # are going to be collected again.
+        ctu_manager.remove_invocation_list_entries(
+            ctu_data.get('ctu_dir'),
+            [a.source for a in actions
+             if a.analyzer_type == ClangSA.ANALYZER_NAME and
+             not (skip_handlers and skip_handlers.should_skip(a.source))])
 
     pool = multiprocess.Pool(jobs,
                              initializer=init_worker,
@@ -212,7 +234,8 @@ def run_pre_analysis(actions, clangsa_config,
         ctu_manager.merge_clang_extdef_mappings(
                 ctu_data.get('ctu_dir'),
                 ctu_data.get('ctu_func_map_file'),
-                ctu_data.get('ctu_temp_fnmap_folder'))
+                ctu_data.get('ctu_temp_fnmap_folder'),
+                keep_fnmaps=ctu_incremental)
 
     if statistics_data:
 

@@ -570,6 +570,23 @@ Cross-TU analysis. By default, no CTU analysis is run when
                                 "'<OUTPUT_DIR>/ctu-dir'. (These files "
                                 "will not be cleaned up in this mode.)")
 
+    ctu_opts.add_argument('--ctu-incremental',
+                          action='store_true',
+                          dest='ctu_incremental',
+                          default=argparse.SUPPRESS,
+                          help="Modifier of '--ctu-collect'. Do not clear "
+                               "the existing '<OUTPUT_DIR>/ctu-dir', only "
+                               "(re-)collect the CTU data of the files "
+                               "selected for the collect phase (e.g. with "
+                               "'--file') and update the existing CTU "
+                               "data accordingly. This makes it possible to "
+                               "pre-analyze a single file and use the "
+                               "result in a later '--ctu-analyze' run. "
+                               "NOTE: the very first collection must also "
+                               "be run with this flag, otherwise the data "
+                               "of the previously collected files can't be "
+                               "updated.")
+
     ctu_opts.add_argument('--ctu-reanalyze-on-failure',
                           action='store_true',
                           dest='ctu_reanalyze_on_failure',
@@ -1269,6 +1286,13 @@ def main(args):
         LOG.error("Analyzer option 'ctu-ast-mode' requires CTU mode enabled")
         sys.exit(1)
 
+    if 'ctu_incremental' in args and \
+            ('ctu_phases' not in args or
+             list(args.ctu_phases) != [True, False]):
+        LOG.error("Analyzer option 'ctu-incremental' requires "
+                  "'--ctu-collect'.")
+        sys.exit(1)
+
     check_satisfied_capabilities(args)
 
     try:
@@ -1358,8 +1382,10 @@ def main(args):
     # We clear the output directory in the following cases.
     ctu_dir = os.path.join(args.output_path, 'ctu-dir')
     if 'ctu_phases' in args and args.ctu_phases[0] and \
+            'ctu_incremental' not in args and \
             os.path.isdir(ctu_dir):
-        # Clear the CTU-dir if the user turned on the collection phase.
+        # Clear the CTU-dir if the user turned on the collection phase
+        # (unless the collection is incremental).
         LOG.debug("Previous CTU contents have been deleted.")
         shutil.rmtree(ctu_dir)
 

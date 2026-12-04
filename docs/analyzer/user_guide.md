@@ -350,6 +350,15 @@ cross translation unit analysis arguments:
                         analysis, using already available extra files in
                         '<OUTPUT_DIR>/ctu-dir'. (These files will not be
                         cleaned up in this mode.)
+  --ctu-incremental     Modifier of '--ctu-collect'. Do not clear the existing
+                        '<OUTPUT_DIR>/ctu-dir', only (re-)collect the CTU data
+                        of the files selected for the collect phase (e.g.
+                        with '--file') and update the existing CTU data
+                        accordingly. This makes it possible to pre-analyze a
+                        single file and use the result in a later
+                        '--ctu-analyze' run. NOTE: the very first collection
+                        must also be run with this flag, otherwise the data of
+                        the previously collected files can't be updated.
   --ctu-reanalyze-on-failure
                         If Cross-TU analysis is enabled and fails for some
                         reason, try to re analyze the same translation unit
@@ -1693,6 +1702,11 @@ cross translation unit analysis arguments:
                         analysis, using already available extra files in
                         '<OUTPUT_DIR>/ctu-dir'. (These files will not be
                         cleaned up in this mode.)
+  --ctu-incremental     Modifier of '--ctu-collect'. Do not clear the existing
+                        '<OUTPUT_DIR>/ctu-dir', only (re-)collect the CTU data
+                        of the files selected for the collect phase (e.g.
+                        with '--file') and update the existing CTU data
+                        accordingly.
   --ctu-ast-mode {load-from-pch,parse-on-demand}
                         Choose the way ASTs are loaded during CTU analysis. Only
                         available if CTU mode is enabled. Mode 'load-from-pch'
@@ -1704,6 +1718,33 @@ cross translation unit analysis arguments:
                         some runtime CPU overhead in the second phase of the
                         analysis. (default: parse-on-demand)
 ```
+
+##### Pre-analyzing (collecting CTU data of) a single file
+
+`--ctu-collect` together with `--file` collects the CTU data only for the given
+files. By default every `--ctu-collect` run starts with an empty `ctu-dir`, so
+the result of the previous runs is lost. With `--ctu-incremental` the existing
+`ctu-dir` is kept, and only the entries of the selected files are replaced:
+
+```sh
+# Pre-analyze the files one by one (the first run creates the ctu-dir).
+CodeChecker analyze compile_commands.json -o reports \
+  --ctu-collect --ctu-incremental --file /path/to/a.cpp
+CodeChecker analyze compile_commands.json -o reports \
+  --ctu-collect --ctu-incremental --file /path/to/b.cpp
+
+# Later, after a.cpp has changed, refresh only its data.
+CodeChecker analyze compile_commands.json -o reports \
+  --ctu-collect --ctu-incremental --file /path/to/a.cpp
+
+# Use the collected data in a normal CTU analysis.
+CodeChecker analyze compile_commands.json -o reports --ctu-analyze
+```
+
+Note: a `ctu-dir` created by a plain `--ctu-collect` (without
+`--ctu-incremental`) can not be updated incrementally; CodeChecker reports an
+error in this case. Run the collection with `--ctu-incremental` from the
+beginning (or remove the `ctu-dir`).
 
 #### Taint analysis configuration
 

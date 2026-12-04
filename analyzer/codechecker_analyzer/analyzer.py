@@ -114,14 +114,15 @@ def __get_statistics_data(args):
     return statistics_data
 
 
-def __get_ctu_data(ctu_dir):
+def __get_ctu_data(ctu_dir, ctu_incremental=False):
     """ Get CTU data. """
     tool_path, mapping_file = ClangSA.ctu_mapping()
     return {
         'ctu_dir': ctu_dir,
         'ctu_func_map_cmd': tool_path,
         'ctu_func_map_file': mapping_file,
-        'ctu_temp_fnmap_folder': 'tmpExternalFnMaps'}
+        'ctu_temp_fnmap_folder': 'tmpExternalFnMaps',
+        'ctu_incremental': ctu_incremental}
 
 
 def __has_enabled_checker(ch: AnalyzerConfigHandler):
@@ -160,6 +161,7 @@ def perform_analysis(args, skip_handlers, filter_handlers,
     ctu_collect = False
     ctu_analyze = False
     ctu_dir = ''
+    ctu_incremental = 'ctu_incremental' in args and args.ctu_incremental
     if 'ctu_phases' in args:
         ctu_dir = os.path.join(args.output_path, 'ctu-dir')
         args.ctu_dir = ctu_dir
@@ -312,7 +314,7 @@ def perform_analysis(args, skip_handlers, filter_handlers,
         makefile_creator.create(actions)
         return
 
-    if ctu_collect:
+    if ctu_collect and not ctu_incremental:
         shutil.rmtree(ctu_dir, ignore_errors=True)
     elif ctu_analyze and not os.path.exists(ctu_dir):
         LOG.error("CTU directory: '%s' does not exist.", ctu_dir)
@@ -336,7 +338,7 @@ def perform_analysis(args, skip_handlers, filter_handlers,
     if ctu_collect or statistics_data:
         ctu_data = None
         if ctu_collect or ctu_analyze:
-            ctu_data = manager.dict(__get_ctu_data(ctu_dir))
+            ctu_data = manager.dict(__get_ctu_data(ctu_dir, ctu_incremental))
 
         pre_analyze = [a for a in actions
                        if a.analyzer_type == ClangSA.ANALYZER_NAME]
